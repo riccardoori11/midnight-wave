@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Midnight Wave: count down to 2027 with the whole world</title>
+<meta name="description" content="Follow midnight around the planet on New Year's Eve. Every dot is a person online right now. Hold the button together at every midnight.">
+<meta property="og:title" content="Midnight Wave: count down to 2027 with the whole world">
+<meta property="og:description" content="Follow midnight around the planet. Hold the button together at every midnight. No sign-up.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#05060f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css?v=3">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<main>
+  <header class="top">
+    <div class="brand">Midnight&nbsp;Wave</div>
+    <div class="live" id="live"><span class="pulse"></span><span id="status">connecting…</span></div>
+  </header>
+
+  <section class="hero" aria-live="polite">
+    <div class="eyebrow" id="nextLabel">Next midnight</div>
+    <h1 id="nextPlaces">…</h1>
+    <div class="clock" id="clock">--:--:--</div>
+    <div class="sub" id="nextSub"></div>
+
+    <div class="button-zone" id="buttonZone" hidden>
+      <button id="bigButton" class="big-button" type="button">Hold<br><small>with everyone</small></button>
+      <div class="holding" id="holding"></div>
+    </div>
+
+    <div class="yours" id="yours"></div>
+  </section>
+
+  <section class="wave" aria-label="Time zones in the order midnight reaches them">
+    <div class="section-head">
+      <h2>The wave</h2>
+      <span>Each column is a time zone, in the order midnight reaches it. Gold columns are already in 2027.</span>
+    </div>
+    <div class="zones-scroll"><div class="zones" id="zones"></div></div>
+  </section>
+
+  <section class="lower">
+    <div class="panel wall" id="wallPanel">
+      <h2>2027 in one line</h2>
+      <form id="wallForm" autocomplete="off">
+        <input id="wallInput" maxlength="80" placeholder="Your resolution, anonymously" aria-label="Your resolution">
+        <button type="submit">Post</button>
+      </form>
+      <div class="form-msg" id="wallMsg"></div>
+      <ul id="wallList"></ul>
+    </div>
+
+    <div class="panel actions">
+      <h2>Bring someone</h2>
+      <p>The counter is the party. Every person you bring is a dot on the wave.</p>
+      <button type="button" id="shareBtn">Share the link</button>
+      <button type="button" id="remindBtn">Remind me at 23:50</button>
+      <button type="button" id="cardBtn">Get my souvenir card</button>
+      <p class="hint">Tap anywhere in the sky to launch a firework everyone sees.</p>
+      <div class="top-countries" id="topCountries"></div>
+    </div>
+  </section>
+
+  <footer>No sign-up, no tracking. Built in five days for New Year's Eve.</footer>
+</main>
+
+<div class="celebrate" id="celebrate" hidden>
+  <div class="hny">Happy 2027</div>
+  <div class="hny-place" id="celebratePlace"></div>
+</div>
+
+<script src="/app.js?v=3"></script>
+</body>
+</html>

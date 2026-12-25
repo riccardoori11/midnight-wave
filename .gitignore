@@ -1,0 +1,5 @@
+node_modules/
+.env
+# ssh host keys are secrets: generated on first start, never committed
+ssh_host_key*
+*.log
