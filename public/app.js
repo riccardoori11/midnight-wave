@@ -1,21 +1,9 @@
 'use strict';
 (() => {
   // ---------- time zones, in the order midnight reaches them ----------
-  const YEAR = 2027;
+  const { YEAR } = window.MW; // public/zones.js, shared with the server
   const NEW_YEAR_UTC = Date.UTC(YEAR, 0, 1);
-  const ZONES = [
-    [840, 'Kiritimati'], [825, 'Chatham Islands'], [780, 'Auckland · Tonga · Samoa'], [720, 'Fiji · Kamchatka'],
-    [660, 'Sydney · Melbourne · Solomon Is.'], [630, 'Adelaide'], [600, 'Brisbane · Guam · Vladivostok'], [570, 'Darwin'],
-    [540, 'Tokyo · Seoul'], [480, 'Beijing · Singapore · Perth · Manila'], [420, 'Bangkok · Jakarta · Hanoi'],
-    [390, 'Yangon'], [360, 'Dhaka · Bishkek'], [345, 'Kathmandu'], [330, 'India · Sri Lanka'],
-    [300, 'Karachi · Tashkent · Almaty'], [270, 'Kabul'], [240, 'Dubai · Baku · Tbilisi'], [210, 'Tehran'],
-    [180, 'Moscow · Istanbul · Nairobi · Riyadh'], [120, 'Cairo · Athens · Kyiv · Johannesburg'],
-    [60, 'Paris · Berlin · Rome · Lagos'], [0, 'London · Lisbon · Dakar · Accra'], [-60, 'Azores · Cape Verde'],
-    [-120, 'Nuuk · South Georgia'], [-180, 'São Paulo · Buenos Aires · Santiago'], [-210, "St. John's"],
-    [-240, 'Halifax · Caracas · Santo Domingo'], [-300, 'New York · Toronto · Bogotá · Lima'],
-    [-360, 'Chicago · Mexico City'], [-420, 'Denver · Phoenix'], [-480, 'Los Angeles · Vancouver'],
-    [-540, 'Anchorage'], [-570, 'Marquesas'], [-600, 'Honolulu · Tahiti'], [-660, 'Pago Pago · Niue'], [-720, 'Baker Island'],
-  ].map(([offset, places]) => ({ offset, places }));
+  const ZONES = window.MW.ZONES.map(([offset, places]) => ({ offset, places }));
 
   const myOffset = -new Date().getTimezoneOffset();
   if (!ZONES.some(z => z.offset === myOffset)) {
@@ -123,7 +111,8 @@
   function renderStatus() {
     if (!live.connected) { els.live.classList.remove('on'); els.status.textContent = 'reconnecting…'; return; }
     els.live.classList.add('on');
-    els.status.innerHTML = `<b>${fmtN(live.n)}</b> online now` + (live.cc ? ` · <b>${fmtN(live.cc)}</b> countries` : '');
+    els.status.innerHTML = `<b>${fmtN(live.n)}</b> online now` + (live.cc ? ` · <b>${fmtN(live.cc)}</b> ${live.cc === 1 ? 'country' : 'countries'}` : '') +
+      (live.s ? ` · <b>${fmtN(live.s)}</b> in a terminal` : '');
     els.top.textContent = live.top.length ? 'Most here right now: ' + live.top.map(([cc, n]) => `${flag(cc)} ${cc} ${fmtN(n)}`).join(' · ') : '';
   }
 
@@ -420,10 +409,11 @@
         wallList.textContent = '';
         for (const p of m.wall || []) addPost(p);
         $('wallPanel').hidden = m.wallOn === false;
+        if (m.ssh) $('sshLine').textContent = `In a terminal? ${m.ssh} · `;
         break;
       case 'tick':
         sampleSkew(m.now);
-        Object.assign(live, { n: m.n, h: m.h, z: m.z || {}, cc: m.cc, top: m.top || [] });
+        Object.assign(live, { n: m.n, h: m.h, z: m.z || {}, cc: m.cc, top: m.top || [], s: m.s || 0 });
         live.peakN = Math.max(live.peakN, m.n);
         live.peakCC = Math.max(live.peakCC, m.cc);
         renderStatus();

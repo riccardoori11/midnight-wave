@@ -7,12 +7,14 @@
   "scripts": {
     "start": "node server.js",
     "dev": "ALLOW_CC_PARAM=1 node server.js",
-    "loadtest": "node loadtest.js"
+    "loadtest": "node loadtest.js",
+    "loadtest:ssh": "node loadtest-ssh.js"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "ssh2": "^1.17.0",
     "ws": "^8.23.4"
   }
 }
