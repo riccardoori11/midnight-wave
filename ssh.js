@@ -59,7 +59,12 @@ function start({ port, host }) {
       const left = (perIp.get(ip) || 1) - 1;
       if (left <= 0) perIp.delete(ip); else perIp.set(ip, left);
     });
-    client.on('error', () => {});
+    // Includes the library's keepalive timeout (about 60 s without a reply). It only asks for a
+    // disconnect, which a frozen client never answers, so cut the socket or it stays in the counter.
+    client.on('error', () => client._sock?.destroy());
+    // Connections that never open a screen (port scanners, ssh -N) must not hold a slot.
+    const idle = setTimeout(() => client.end(), 20000);
+    client.on('close', () => clearTimeout(idle));
 
     let username = '';
     client.on('authentication', ctx => { username = ctx.username; ctx.accept(); });
@@ -82,7 +87,7 @@ function start({ port, host }) {
           ok && ok();
         });
         session.on('env', (ok, no, i) => { if (i.key === 'TZ') term.tz = String(i.val).slice(0, 64); ok && ok(); });
-        session.on('shell', ok => { s = open(ok(), client, ip, username, term); });
+        session.on('shell', ok => { clearTimeout(idle); s = open(ok(), client, ip, username, term); });
         for (const ev of ['exec', 'subsystem', 'sftp', 'x11', 'auth-agent', 'signal']) session.on(ev, (ok, no) => no && no());
       });
     });
@@ -110,6 +115,13 @@ function close(s) {
   s.closed = true;
   sessions.delete(s);
   core.removeClient(s.rec);
+}
+
+// A stalled terminal cannot receive a goodbye: cut the connection so the counter stays honest.
+function drop(s) {
+  close(s);
+  s.client.end();
+  setTimeout(() => s.client._sock?.destroy(), 1000).unref();
 }
 
 function quit(s) {
@@ -157,7 +169,7 @@ function viewKey(s, ch) {
       return quit(s);
     case ' ':
       if (s.buttonOpen) { s.holding = !s.holding; core.handle(s.rec, { t: 'hold', on: s.holding }); }
-      else tui.setStatus(s, 'The button opens 60 seconds before each midnight.');
+      else tui.setStatus(s, 'The button opens in the last 60 seconds of a countdown.');
       break;
     case 'f': case 'F': {
       const x = 0.08 + Math.random() * 0.84, y = 0.06 + Math.random() * 0.35, hue = Math.floor(Math.random() * 360);
@@ -190,12 +202,20 @@ core.bus.on('ev', ev => {
 
 // One loop draws every terminal. A terminal is redrawn only when something changed
 // (fireworks moving, the clock's second, a new tick, a key), and only changed cells are sent.
+// Drawing takes at most about a third of the event loop: under heavy load terminals animate more
+// slowly instead of delaying everyone's countdown.
+let nextDraw = 0;
 setInterval(() => {
   const now = Date.now(), snap = core.latest();
+  if (now < nextDraw) return;
   for (const s of sessions) {
     if (s.closed) continue;
-    if (s.stream.writableLength > 1024 * 1024) { quit(s); continue; } // gone or far too slow
-    if (s.stream.writableLength > 64 * 1024) continue;                  // let a slow link catch up
+    if (s.stream.writableLength > 64 * 1024) { // slow link: let it catch up; no progress for 30 s: it is gone
+      s.stalledAt ||= now;
+      if (now - s.stalledAt > 30000) drop(s);
+      continue;
+    }
+    s.stalledAt = 0;
     const sec = Math.floor((now + s.shift) / 1000);
     const animating = s.rockets.length || s.sparks.length || s.queue.length;
     const layoutChanged = s.dirty || s.fullRedraw || !s.base || sec !== s.lastSec || snap !== s.lastSnap;
@@ -218,6 +238,7 @@ setInterval(() => {
     s.prevScr = scr;
     if (out) s.stream.write(out);
   }
+  nextDraw = now + (Date.now() - now) * 3;
 }, 1000 / FPS);
 
 module.exports = { start, parseUser };

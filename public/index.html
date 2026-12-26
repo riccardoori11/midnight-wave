@@ -8,9 +8,12 @@
 <meta property="og:title" content="Midnight Wave: count down to 2027 with the whole world">
 <meta property="og:description" content="Follow midnight around the planet. Hold the button together at every midnight. No sign-up.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="%PUBLIC_URL%/">
+<meta property="og:image" content="%PUBLIC_URL%/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#05060f">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=5">
+<link rel="stylesheet" href="/style.css?v=7">
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
@@ -21,7 +24,7 @@
     <div class="live" id="live"><span class="pulse"></span><span id="status">connecting…</span></div>
   </header>
 
-  <section class="hero" aria-live="polite">
+  <section class="hero">
     <div class="eyebrow" id="nextLabel">Next midnight</div>
     <h1 id="nextPlaces">…</h1>
     <div class="clock" id="clock">--:--:--</div>
@@ -65,15 +68,15 @@
     </div>
   </section>
 
-  <footer><span id="sshLine"></span>No sign-up, no tracking. Built in five days for New Year's Eve.</footer>
+  <footer><span id="sshLine"></span>No sign-up, no tracking.</footer>
 </main>
 
 <div class="celebrate" id="celebrate" hidden>
-  <div class="hny">Happy 2027</div>
-  <div class="hny-place" id="celebratePlace"></div>
+  <div class="hny" id="celebrateTitle">Happy 2027</div>
+  <div class="hny-place" id="celebratePlace" role="status"></div>
 </div>
 
-<script src="/zones.js?v=5"></script>
-<script src="/app.js?v=5"></script>
+<script src="/zones.js?v=7"></script>
+<script src="/app.js?v=7"></script>
 </body>
 </html>

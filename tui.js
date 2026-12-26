@@ -2,7 +2,7 @@
 // Terminal rendering for the ssh version. Pure functions over a session object:
 // step() advances time and fireworks; render() returns a Screen whose diff() is the ANSI to send.
 
-const { YEAR, ZONES: RAW } = require('./public/zones.js');
+const { YEAR, ZONES: RAW, practiceAt } = require('./public/zones.js');
 
 const NEW_YEAR_UTC = Date.UTC(YEAR, 0, 1);
 const ZONES = RAW.map(([offset, places]) => ({ offset, places }));
@@ -134,8 +134,8 @@ function fmtDur(ms) {
 function createSession({ cols = 80, rows = 24, offset = null, demo = false, hint = '' }) {
   const s = {
     cols, rows, offset, hint, shift: 0, mode: 'view', input: '', status: '', statusUntil: 0,
-    holding: false, buttonOpen: false, buttonUntil: 0, celebrateUntil: 0, celebratePlace: '',
-    lastNextIdx: null, rockets: [], sparks: [], queue: [], myShots: new Set(), fullRedraw: true, esc: 0,
+    holding: false, buttonOpen: false, buttonUntil: 0, celebrateUntil: 0, celebratePlace: '', celebrateBig: '',
+    lastNextIdx: null, lastPractice: null, rockets: [], sparks: [], queue: [], myShots: new Set(), fullRedraw: true, esc: 0,
   };
   if (demo) {
     const i = nextIndexAt(Date.now());
@@ -152,6 +152,10 @@ function launch(s, x, y, hue) {
   s.rockets.push({ x: x * (s.cols - 1), y: s.rows - 1, ty: Math.max(1, y * s.rows), v: 1.1 + Math.random() * 0.6, hue });
 }
 
+function salute(s, realNow, shots) {
+  for (let i = 0; i < shots; i++) s.queue.push({ at: realNow + i * 300, x: 0.08 + Math.random() * 0.84, y: 0.05 + Math.random() * 0.3, hue: Math.floor(Math.random() * 360) });
+}
+
 function step(s, realNow) {
   const t = realNow + s.shift;
   const idx = nextIndexAt(t);
@@ -162,13 +166,24 @@ function step(s, realNow) {
     if (t - midnightOf(passed.offset) < 15000) {
       s.celebrateUntil = t + 8000;
       s.celebratePlace = passed.offset === s.offset ? `That is you. Welcome to ${YEAR}.` : passed.places;
-      for (let i = 0; i < 12; i++) s.queue.push({ at: realNow + i * 300, x: 0.08 + Math.random() * 0.84, y: 0.05 + Math.random() * 0.3, hue: Math.floor(Math.random() * 360) });
+      s.celebrateBig = `HAPPY ${YEAR}`;
+      salute(s, realNow, 12);
     }
   }
   s.lastNextIdx = idx;
 
-  // The Button: last 60 seconds before each midnight, plus 8 seconds after.
-  if (idx !== -1 && midnightOf(ZONES[idx].offset) - t <= 60000) s.buttonUntil = midnightOf(ZONES[idx].offset) + 8000;
+  const practice = practiceAt(t);
+  if (s.lastPractice !== null && practice !== s.lastPractice && t >= s.lastPractice && t - s.lastPractice < 15000) {
+    s.celebrateUntil = t + 6000;
+    s.celebrateBig = 'YAY';
+    s.celebratePlace = 'Good practice. The real ones start on Dec 31.';
+    salute(s, realNow, 6);
+  }
+  s.lastPractice = practice;
+
+  // The Button: last 60 seconds before each midnight (or practice), plus 8 seconds after.
+  const target = practice !== null && practice - t <= 60000 ? practice : idx !== -1 ? midnightOf(ZONES[idx].offset) : null;
+  if (target !== null && target - t <= 60000) s.buttonUntil = target + 8000;
   s.buttonOpen = t < s.buttonUntil;
 
   while (s.queue.length && s.queue[0].at <= realNow) { const q = s.queue.shift(); launch(s, q.x, q.y, q.hue); }
@@ -209,17 +224,19 @@ function render(s, realNow, snap, wall) {
   if (ox > 16) { scr.put(ox - 2, 0, '●', C.green); scr.put(ox, 0, online, C.ink); }
 
   // countdown
+  const practice = practiceAt(t);
+  const practicing = practice !== null && practice - t <= 60000;
   let label, places, clock, final = false;
   if (idx === -1) {
     label = 'THAT IS A WRAP'; places = `${YEAR} has reached every time zone`; clock = String(YEAR);
   } else {
-    const z = ZONES[idx], left = midnightOf(z.offset) - t;
-    label = idx === 0 ? `FIRST MIDNIGHT OF ${YEAR}` : `NEXT MIDNIGHT · UTC${offLabel(z.offset)}`;
-    places = z.places;
+    const z = ZONES[idx], left = (practicing ? practice : midnightOf(z.offset)) - t;
+    label = practicing ? 'PRACTICE COUNTDOWN' : idx === 0 ? `FIRST MIDNIGHT OF ${YEAR}` : `NEXT MIDNIGHT · UTC${offLabel(z.offset)}`;
+    places = practicing ? 'Everyone here, all together' : z.places;
     if (left <= 10500) { clock = String(Math.max(1, Math.ceil(left / 1000))); final = true; } else clock = fmtDur(left);
   }
   const celebrating = t < s.celebrateUntil;
-  const shown = celebrating ? `HAPPY ${YEAR}` : clock;
+  const shown = celebrating ? s.celebrateBig : clock;
   const hot = celebrating || final;
   let y;
   if (H >= 16) {
@@ -238,7 +255,8 @@ function render(s, realNow, snap, wall) {
   // who is there, your own midnight, the button
   if (idx !== -1) {
     const there = snap.z[ZONES[idx].offset] || 0;
-    if (there >= 3) scr.center(y, `${fmtN(there)} people online there right now`, C.dim);
+    if (practice !== null) { if (!practicing) scr.center(y, `Practice countdown with everyone here in ${fmtDur(practice - t)}`, C.dim); }
+    else if (there >= 3) scr.center(y, `${fmtN(there)} people online there right now`, C.dim);
   }
   if (s.offset === null) {
     scr.center(y + 1, `Join the wave with your UTC offset: ssh utc+1@${s.hint || 'this-host'}`, C.dim);

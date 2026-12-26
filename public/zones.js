@@ -15,7 +15,15 @@
     [-360, 'Chicago · Mexico City'], [-420, 'Denver · Phoenix'], [-480, 'Los Angeles · Vancouver'],
     [-540, 'Anchorage'], [-570, 'Marquesas'], [-600, 'Honolulu · Tahiti'], [-660, 'Pago Pago · Niue'], [-720, 'Baker Island'],
   ];
-  const api = { YEAR, ZONES };
+  // Until the first real midnight, everyone online shares a practice countdown every 10 minutes.
+  // Returns the time of the next one after t, or null once the real thing is close.
+  const PRACTICE_MS = 10 * 60000;
+  const FIRST_MIDNIGHT = Date.UTC(YEAR, 0, 1) - ZONES[0][0] * 60000;
+  function practiceAt(t) {
+    const next = (Math.floor(t / PRACTICE_MS) + 1) * PRACTICE_MS;
+    return next < FIRST_MIDNIGHT ? next : null;
+  }
+  const api = { YEAR, ZONES, practiceAt };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MW = api;
 })(this);

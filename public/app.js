@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ---------- time zones, in the order midnight reaches them ----------
-  const { YEAR } = window.MW; // public/zones.js, shared with the server
+  const { YEAR, practiceAt } = window.MW; // public/zones.js, shared with the server
   const NEW_YEAR_UTC = Date.UTC(YEAR, 0, 1);
   const ZONES = window.MW.ZONES.map(([offset, places]) => ({ offset, places }));
 
@@ -104,6 +104,7 @@
     top: $('topCountries'),
   };
   let lastNextIdx = null;
+  let lastPractice = null;
   let lastSecond = -1;
   let holding = false;
   let buttonUntil = 0;
@@ -127,6 +128,10 @@
     }
     lastNextIdx = idx;
 
+    const practice = practiceAt(t);
+    if (lastPractice !== null && practice !== lastPractice && t >= lastPractice && t - lastPractice < 15000) celebrate(null);
+    lastPractice = practice;
+
     const sec = Math.floor(t / 1000);
     if (sec === lastSecond) return;
     lastSecond = sec;
@@ -144,9 +149,11 @@
     }
 
     const z = ZONES[idx];
-    const left = midnightOf(z.offset) - t;
-    els.label.textContent = idx === 0 ? 'First midnight of ' + YEAR : `Next midnight · UTC${offLabel(z.offset)}`;
-    els.places.textContent = z.places;
+    const practicing = practice !== null && practice - t <= 60000;
+    const target = practicing ? practice : midnightOf(z.offset);
+    const left = target - t;
+    els.label.textContent = practicing ? 'Practice countdown' : idx === 0 ? 'First midnight of ' + YEAR : `Next midnight · UTC${offLabel(z.offset)}`;
+    els.places.textContent = practicing ? 'Everyone here, all together' : z.places;
     if (left <= 10500) {
       els.clock.textContent = String(Math.max(1, Math.ceil(left / 1000)));
       els.clock.classList.add('final');
@@ -155,7 +162,9 @@
       els.clock.classList.remove('final');
     }
     const there = live.z[z.offset] || 0;
-    els.sub.textContent = there >= 3 ? `${fmtN(there)} people online there right now` : '';
+    els.sub.textContent = practicing ? 'Hold the button until zero.'
+      : practice !== null ? `Practice countdown with everyone here in ${fmtDur(practice - t)}`
+      : there >= 3 ? `${fmtN(there)} people online there right now` : '';
 
     if (myMidnight > t) {
       els.yours.innerHTML = z.offset === myOffset
@@ -165,8 +174,8 @@
       els.yours.innerHTML = `You are already in <b>${YEAR}</b>. Help the next time zone count down.`;
     }
 
-    // The Button: last 60 seconds before each midnight, plus a few seconds after.
-    if (left <= 60000) buttonUntil = midnightOf(z.offset) + 8000;
+    // The Button: last 60 seconds before each midnight (or practice), plus a few seconds after.
+    if (left <= 60000) buttonUntil = target + 8000;
     setButton(t < buttonUntil);
     renderZones(idx);
   }
@@ -193,14 +202,18 @@
   // ---------- celebration ----------
   const celebrateEl = $('celebrate');
   let celebrateTimer = 0;
-  function celebrate(zone) {
-    $('celebratePlace').textContent = zone.offset === myOffset ? 'That is you. Welcome to ' + YEAR + '.' : zone.places;
+  function celebrate(zone) { // null = a practice countdown
+    const mine = zone && zone.offset === myOffset;
+    $('celebrateTitle').textContent = zone ? `Happy ${YEAR}` : 'Yay!';
+    $('celebratePlace').textContent = mine ? `That is you. Welcome to ${YEAR}.` : zone ? zone.places
+      : `Good practice${live.h > 1 ? `, ${fmtN(live.h)} hands` : ''}. The real ones start on Dec 31.`;
     celebrateEl.hidden = true;
     void celebrateEl.offsetWidth; // restart the CSS animation
     celebrateEl.hidden = false;
+    document.body.classList.add('celebrating'); // clears the clock from behind the message
     clearTimeout(celebrateTimer);
-    celebrateTimer = setTimeout(() => { celebrateEl.hidden = true; }, 8000);
-    const shots = zone.offset === myOffset ? 60 : 28;
+    celebrateTimer = setTimeout(() => { celebrateEl.hidden = true; document.body.classList.remove('celebrating'); }, zone ? 8000 : 5000);
+    const shots = mine ? 60 : zone ? 28 : 14;
     for (let i = 0; i < shots; i++) {
       setTimeout(() => launch(0.1 + Math.random() * 0.8, 0.15 + Math.random() * 0.35, Math.floor(Math.random() * 360), ''), i * 140 + Math.random() * 200);
     }

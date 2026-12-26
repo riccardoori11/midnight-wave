@@ -11,7 +11,9 @@ const core = require('./core');
 
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
-const SSH_PORT = Number(process.env.SSH_PORT ?? 2222);         // 0 turns the ssh version off
+const SSH_PORT = Number(process.env.SSH_PORT ?? 2222);     // 0 turns the ssh version off
+const SSH_HOST = process.env.SSH_HOST || HOST;             // lets the web port stay on 127.0.0.1 while ssh is public
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, ''); // e.g. https://example.com, for link previews
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';       // behind Cloudflare: read CF-* headers
 const ALLOW_CC_PARAM = process.env.ALLOW_CC_PARAM === '1'; // dev / load test: ?cc=FR sets the country
 const MAX_CONN = Number(process.env.MAX_CONN || 20000);
@@ -35,7 +37,12 @@ function loadStatic(dir, prefix = '') {
     const url = prefix + '/' + entry.name;
     if (entry.isDirectory()) loadStatic(full, url);
     else {
-      const body = fs.readFileSync(full);
+      let body = fs.readFileSync(full);
+      if (entry.name === 'index.html') {
+        // Link previews need absolute URLs; without PUBLIC_URL, drop those tags instead of serving broken ones.
+        const html = body.toString('utf8');
+        body = Buffer.from(PUBLIC_URL ? html.replaceAll('%PUBLIC_URL%', PUBLIC_URL) : html.replace(/^.*%PUBLIC_URL%.*\n/gm, ''));
+      }
       const etag = '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"';
       files.set(url, { body, etag, type: TYPES[path.extname(entry.name)] || 'application/octet-stream' });
     }
@@ -71,7 +78,10 @@ const perIp = new Map();
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
 
 server.on('upgrade', (req, socket, head) => {
-  const u = new URL(req.url || '/', 'http://x');
+  // Without this listener, a client that resets mid-handshake would raise an uncaught error.
+  socket.on('error', () => socket.destroy());
+  let u;
+  try { u = new URL(req.url || '/', 'http://x'); } catch { return reject(socket, 400); } // e.g. "GET //"
   if (u.pathname !== '/ws') return socket.destroy();
   if (ALLOWED_ORIGINS.length && !ALLOWED_ORIGINS.includes(req.headers.origin)) return reject(socket, 403);
   const ip = clientIp(req);
@@ -99,13 +109,18 @@ function countryOf(req, u) {
 
 function onConnection(ws, req, ip, u) {
   const rec = core.addClient('web', { ip, country: countryOf(req, u) });
-  const entry = { rec, alive: true };
+  const entry = { rec, alive: true, budget: 40, refilled: Date.now() };
   sockets.set(ws, entry);
   perIp.set(ip, (perIp.get(ip) || 0) + 1);
 
   send(ws, { t: 'welcome', now: Date.now(), cc: rec.country, wall: core.wall.slice(-20), wallOn: core.WALL_ENABLED, ssh: SSH_COMMAND });
 
   ws.on('message', (data, isBinary) => {
+    // 20 messages a second (bursts of 40) is far more than the page ever sends.
+    const now = Date.now();
+    entry.budget = Math.min(40, entry.budget + (now - entry.refilled) * 0.02);
+    entry.refilled = now;
+    if (--entry.budget < 0) return ws.terminate();
     if (isBinary) return;
     let m;
     try { m = JSON.parse(data); } catch { return; }
@@ -149,4 +164,4 @@ function send(ws, msg) { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); 
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
 
 server.listen(PORT, HOST, () => console.log(`Midnight Wave web on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
-if (SSH_PORT > 0) require('./ssh').start({ port: SSH_PORT, host: HOST });
+if (SSH_PORT > 0) require('./ssh').start({ port: SSH_PORT, host: SSH_HOST });

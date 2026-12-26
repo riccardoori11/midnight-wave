@@ -15,12 +15,16 @@ ssh -p 2222 localhost
 
 In the terminal: `SPACE` puts your hand on the button (in the last 60 seconds), `F` launches a firework everyone sees, `ENTER` posts a line to the wall, `Q` quits.
 
+Until the first midnight (Dec 31, 10:00 UTC), everyone online shares a **practice countdown every 10 minutes**, so early visitors can use the Button together too.
+
 Rehearsals:
 
 - `/?demo=20`: the next midnight is 20 seconds away (Button, countdown, celebration)
 - `/?at=2026-12-31T22:59:30Z`: pretend it is that moment (any state: mid-wave, after the end)
 - `ssh -p 2222 demo@localhost`: the same 20-second rehearsal in the terminal
-- `ssh -p 2222 utc+5:30@localhost`: join the wave as UTC+5:30 (ssh can't tell your time zone otherwise; `TZ` is used if your client sends it)
+- `ssh -p 2222 utc+5:30@localhost`: join the wave as UTC+5:30 (`TZ` is used if your client sends it)
+
+`npm test` checks moderation, the practice schedule and hostile connections.
 
 ## Code map
 
@@ -41,30 +45,32 @@ node loadtest.js ws://localhost:8099/ws 5000 40
 node loadtest-ssh.js 127.0.0.1 2299 1000 50
 ```
 
-Measured on Dec 26 on one laptop, with load generators and server sharing the machine:
+Measured on Dec 26 on one laptop, with load generators and server sharing the machine. In every run 0 connections failed or dropped and no client missed a countdown second. In the firework runs, 5% of browsers fire every 2 s and 10% of terminals every 3 s, non-stop.
 
-- **Web only:** 5,000 connections, 0 failed, 0 dropped, every client got 1 tick/s; about 125 MB RAM and a third of one CPU core.
-- **Mixed, worst case:** 3,000 web + 1,000 ssh with a non-stop firework storm (150 browsers firing every 2 s, 100 terminals every 3 s): all 4,000 connected, 0 failed, 0 dropped; about 750 MB RAM and 1.5 CPU cores; each terminal received about 6 KB/s. An idle terminal costs far less: it redraws only when the clock ticks or something moves.
+| Web | ssh | Server CPU (one core = 100%) | Memory | Longest gap between 1 s updates |
+| --- | --- | --- | --- | --- |
+| 5,000 | 0 | 22% | 142 MB | 1.06 s |
+| 2,000 | 200 | 56% | 327 MB | 1.06 s |
+| 3,000 | 1,000 | 76% | 803 MB | 1.18 s |
+| 0 | 500, idle | 30% | not measured | not measured |
 
-ssh is capped at 1,500 sessions by default so it can never crowd out the web page.
+ssh costs far more than a websocket, so it is capped at 1,500 sessions, and drawing terminals is limited to about a third of the event loop: under heavy load terminals animate more slowly instead of delaying the countdown.
 
-## Deploy (one cheap VPS + Cloudflare)
+## Deploy (one VPS + a Cloudflare Tunnel)
 
-1. VPS with Node 22 (2 GB RAM is plenty; 4 GB if you expect over 1,000 ssh users). Copy this folder, run `npm install --omit=dev`.
-2. Move the VPS's own sshd off port 22 first (e.g. `Port 2200` in `/etc/ssh/sshd_config`), check you can still log in on 2200, then free port 22 for Midnight Wave.
-3. Run it under systemd with these environment variables:
-   - `PORT=8080`
-   - `TRUST_PROXY=1` (read real IP and country from Cloudflare headers)
-   - `ALLOWED_ORIGINS=https://yourdomain`
-   - `SSH_PORT=22` and `SSH_HINT=yourdomain` (or a subdomain, see step 4)
-   - `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the unit file, so it can bind port 22 without root
-   - `LimitNOFILE=65536` in the unit file
-4. DNS on Cloudflare:
-   - the web hostname proxied (orange cloud), SSL "Full". Cloudflare passes websockets through on all plans.
-   - the ssh hostname **DNS only** (grey cloud): Cloudflare's proxy does not carry raw ssh on normal plans. If the apex is proxied, use a subdomain such as `term.yourdomain` and set `SSH_HINT` to it.
-5. Firewall: allow 22 (Midnight Wave ssh) and 2200 (your admin ssh) from anywhere; allow 8080 only from Cloudflare IPs (or put Caddy/nginx in front on 443).
-6. **Back up `ssh_host_key`.** It is generated on first start and gitignored. If it changes, every returning visitor gets a "host key changed" warning.
-7. On each deploy, bump `?v=N` on the assets in `public/index.html`.
+The tunnel carries the web page, so no web port is open to the internet and there are no certificates to manage. ssh connects to the VPS directly. These steps have **not been run on a real VPS yet**: rehearse them before launch day.
+
+1. **VPS:** Ubuntu or Debian with Node 22 at `/usr/bin/node`, 2 GB RAM (4 GB if you expect 1,000 ssh users). Put this repo in `/opt/midnight-wave` and run `npm install --omit=dev` there.
+2. **Move your own sshd to port 2200** and confirm you can log in on 2200 **in a second window before closing the first**. On recent Ubuntu, sshd's port comes from `ssh.socket`, not only `sshd_config`.
+3. **Service:** edit the domain in [`deploy/midnight-wave.service`](deploy/midnight-wave.service), copy it to `/etc/systemd/system/`, then `sudo systemctl daemon-reload` and `sudo systemctl enable --now midnight-wave`.
+4. **Tunnel:** with your domain on Cloudflare, go to Networking > Tunnels > Create a tunnel, and run the install command it shows on the VPS. Then Routes > Add route > Published application, with service URL `http://localhost:8080`. ([docs](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/))
+5. **Turn on countries:** enable the "Add visitor location headers" Managed Transform. Without it there are no flags and no country count. ([docs](https://developers.cloudflare.com/fundamentals/reference/http-headers/)) Check that WebSockets is on under Network.
+6. **ssh name:** add an `A` record `ssh.yourdomain` pointing at the VPS, set to **DNS only**. The bare domain goes to the tunnel, which does not serve ssh.
+7. **Firewall:** allow inbound 22 and 2200 only.
+8. **Back up `/var/lib/midnight-wave/ssh_host_key`.** If it changes, returning visitors get a "host key changed" warning.
+9. On each later deploy, bump `?v=N` in `public/index.html`.
+
+Restarting the service disconnects everyone. Browsers reconnect by themselves, terminals do not, so do not deploy on Dec 31.
 
 ## Settings
 
@@ -77,26 +83,25 @@ ssh is capped at 1,500 sessions by default so it can never crowd out the web pag
 | `MAX_PER_IP` | 50 | Per-IP websocket cap; stops one script from inflating the counter |
 | `ALLOWED_ORIGINS` | any | Comma-separated origins allowed to open a websocket |
 | `WALL` | on | `0` turns the resolution wall off instantly if moderation goes wrong |
+| `PUBLIC_URL` | none | e.g. `https://example.com`; needed for the link preview image |
+| `SSH_HOST` | same as `HOST` | Address ssh listens on, so the web port can stay on 127.0.0.1 |
 | `SSH_PORT` | 2222 | ssh port; `0` turns the terminal version off |
 | `SSH_HINT` | none | Host people type (shown in the terminal and in the web footer) |
 | `SSH_HOST_KEY` | `./ssh_host_key` | Where the ssh host key lives |
 | `MAX_SSH` | 1500 | Hard cap on ssh sessions |
 | `MAX_SSH_PER_IP` | 5 | Per-IP ssh cap |
 
-Extra blocked words go in `blocklist.txt`, one per line.
+Extra blocked words go in `blocklist.txt`, one per line: `word` blocks it anywhere inside a word, `=word` only as a whole word.
 
 ## Security notes for the ssh server
 
 - Anyone can log in with any username and no password: it is a public toy, and the username only picks a time zone.
 - Only an interactive screen is offered. Command execution, sftp, port forwarding (both directions), X11 and agent forwarding are refused (tested with OpenSSH).
 - Wall posts have every control character stripped before storage, so nobody can inject escape sequences into other people's terminals.
-- Slow or stalled terminals are skipped, then dropped past 1 MB of backlog.
+- A frozen terminal is dropped after about a minute, and a connection that never opens a screen after 20 seconds, so neither inflates the counter for long.
+- Websocket clients sending more than about 20 messages a second are disconnected.
 
 ## Endpoints
 
 - `/stats`: online now (web and ssh), countries, peak (with time). Screenshot this after the night.
 - `/healthz`: liveness check.
-
-## Not built yet
-
-- An Open Graph preview image for link shares
